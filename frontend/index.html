@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WhatsMyName · Username Discovery</title>
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <div class="grid-bg"></div>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand"><span class="mark">W</span><div><strong>WhatsMyName</strong><small>LOCAL INTELLIGENCE CONSOLE</small></div></div>
+      <span class="live"><i></i> LOCAL / READY</span>
+    </header>
+    <section class="hero">
+      <p class="eyebrow">IDENTITY RECONNAISSANCE</p>
+      <h1>Username <em>Discovery</em></h1>
+      <p class="lede">Search the preserved WhatsMyName dataset across public profiles with a transparent, local-first scan.</p>
+      <form id="scan-form" class="searchbar"><input id="username" autocomplete="off" placeholder="Enter a username…" maxlength="120" required /><button>SCAN <span>↗</span></button></form>
+      <p id="message" class="message"></p>
+    </section>
+    <section class="panel" aria-live="polite">
+      <div class="panel-head"><div><p class="eyebrow">SCAN TELEMETRY</p><h2 id="scan-title">Awaiting target</h2></div><div class="actions"><button id="json-btn" class="ghost" disabled>↓ JSON</button><button id="csv-btn" class="ghost" disabled>↓ CSV</button></div></div>
+      <div class="progress"><div id="progress-fill"></div></div><div class="progress-meta"><span id="progress-label">0% · 0 / 0 sites checked</span><span id="duration"></span></div>
+      <div class="metrics"><div><b id="total">—</b><span>TOTAL SITES</span></div><div class="found"><b id="found">—</b><span>FOUND</span></div><div><b id="not-found">—</b><span>NOT FOUND</span></div><div class="errors"><b id="errors">—</b><span>ERRORS</span></div><div class="limited"><b id="limited">—</b><span>RATE LIMITED</span></div></div>
+      <div class="result-tools"><input id="filter-search" placeholder="Filter sites or URLs…" /><div id="filters" class="filters"><button data-filter="ALL">ALL</button><button class="active" data-filter="FOUND">FOUND</button><button data-filter="NOT FOUND">NOT FOUND</button><button data-filter="ERROR">ERROR</button><button data-filter="RATE LIMITED">LIMITED</button></div></div>
+      <div id="results" class="results"><div class="empty"><span>◎</span><p>Start a scan to populate intelligence results.</p></div></div>
+    </section>
+    <section class="history"><div class="panel-head"><div><p class="eyebrow">SESSION MEMORY</p><h2>Recent scans</h2></div></div><div id="history-list" class="history-list"><p class="muted">No scans in this browser session.</p></div></section>
+    <footer>DATASET SOURCE: WEBBREACHER / WHATSMYNAME · CC BY-SA 4.0 · ALL REQUESTS RUN FROM THIS MACHINE</footer>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

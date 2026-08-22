@@ -1,6 +1,6 @@
 ![WhatsMyName](whatsmyname.png)
 
-# WhatsMyName
+# WhatsMyName Local
 
 [![License: CC BY-SA 4.0](https://img.shields.io/badge/license-CC--BY--SA--4.0-lightgrey)](http://creativecommons.org/licenses/by-sa/4.0/)
 [![Sites tracked](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FWebBreacher%2FWhatsMyName%2Fmain%2Fwmn-data.json&query=%24.sites.length&label=sites&color=blue)](wmn-data.json)
@@ -9,105 +9,159 @@
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md)
 [![GitHub Stars](https://img.shields.io/github/stars/WebBreacher/WhatsMyName?style=social)](https://github.com/WebBreacher/WhatsMyName/stargazers)
 
-**WhatsMyName (WMN) is a community-maintained dataset that lets you find out if a username exists across hundreds of websites.** If you're investigating a person of interest, verifying an online identity, or simply curious about your own digital footprint, this project powers the tools that make that possible.
+A local, modern username-discovery dashboard built on the community-maintained WhatsMyName dataset. Enter a username, scan supported public websites, watch progress in real time, filter results, open discovered profiles, and export the results as JSON or CSV.
 
-Created in 2015 by [Micah "WebBreacher" Hoffman](https://webbreacher.com), WhatsMyName started as a personal fix for a real frustration: existing username checkers were full of false positives. Over the years, contributions from people all over the world have grown it into one of the most widely-used username enumeration datasets in the OSINT community.
+This is a personal local application built on the original WhatsMyName project. The dataset, schema, attribution, and license are preserved. The application code in this repository provides the local FastAPI backend, asynchronous scanner, and responsive web interface.
 
-## Table of Contents
+## Local enhancement credits
 
-- [Just want to search a username right now?](#just-want-to-search-a-username-right-now)
-- [How It Works](#how-it-works)
-- [Tools and Sites That Use WhatsMyName](#tools-and-sites-that-use-whatsmyname)
-- [Help Keep WMN Accurate](#help-keep-wmn-accurate)
-- [Stay Connected](#stay-connected)
-- [License](#license)
+This fork and local application enhancement was developed and maintained by **Shariq Khan**.
 
----
+The local contribution includes:
 
-## Just want to search a username right now?
+- A Python/FastAPI backend for running WhatsMyName scans locally.
+- An asynchronous scanning engine with controlled concurrency, timeouts, retries, and clear result statuses.
+- Dataset parsing, URL generation, detection handling, failure isolation, and API endpoints.
+- The responsive security-dashboard interface and improved user experience.
+- Live progress updates, search and status filters, scan history, and JSON/CSV exports.
+- Automated tests using mocked HTTP requests.
 
-Head to **[whatsmyname.app](https://whatsmyname.app/)** -- a free, browser-based tool built directly on this dataset. No installation required.
+The original WhatsMyName dataset and its detection rules remain credited to the WebBreacher/WhatsMyName community and are not claimed as original work in this fork.
 
-Or check out the [many tools below that use WMN](#tools-and-sites-that-use-whatsmyname).
+## Features
 
----
+- Uses `wmn-data.json` as the source of truth; no separate hard-coded website list.
+- Supports dataset-defined GET and POST checks, profile URLs, headers, and detection rules.
+- Controlled asynchronous scanning with configurable concurrency, timeouts, delays, retries, and user agent.
+- Isolates failures so one unavailable website does not stop the full scan.
+- Reports `FOUND`, `NOT FOUND`, `ERROR`, and `RATE LIMITED` results.
+- Live progress updates with total, completed, found, not-found, error, and rate-limited counts.
+- Search and status filters, with `FOUND` selected by default after a scan.
+- Local scan history for the current application session.
+- JSON and CSV export.
+- No cloud database or external service is required for the application itself.
 
-## How It Works
+## Screenshots and project images
 
-WMN is a single, carefully maintained JSON file (`wmn-data.json`). Each entry describes how to check one website for a username -- what URL to query, what a successful response looks like, and what a "not found" response looks like.
+The original project images remain in the repository:
 
-Tools and scripts read this file and do the actual checking. That separation means anyone can build a checker, and the data stays accurate regardless of which tool you prefer.
+- `whatsmyname.png` — project banner used above.
+- `whatsmyname-logo.png` — original project logo asset.
 
-**For a site to be included, it must:**
+## Project structure
 
-1. **Be publicly accessible** -- sites behind paywalls or login walls can't be checked
-2. **Include the username in the URL** -- the profile URL must contain the username directly
-3. **Not transform the username** -- sites that swap usernames for numeric IDs won't work
+```text
+WhatsMyName/
+├── wmn-data.json              # Preserved WhatsMyName dataset
+├── wmn-data-schema.json       # Dataset schema
+├── backend/
+│   ├── main.py                # FastAPI application
+│   ├── config.py              # Environment-backed settings
+│   ├── api/manager.py         # In-memory scan lifecycle and exports
+│   └── scanner/
+│       ├── engine.py          # Async HTTP scanner and detection logic
+│       ├── parser.py          # Dataset loading and validation
+│       └── models.py          # Scanner data models and statuses
+├── frontend/
+│   ├── index.html             # Dashboard markup
+│   ├── app.css                # Responsive dashboard styling
+│   └── app.js                 # Scan polling, filters, history, exports
+├── scripts/checker/           # Existing dataset validation utility
+├── tests/                     # Mocked scanner and API tests
+├── requirements.txt
+└── README.md
+```
 
-> In May 2023, we removed the bundled checker scripts and shifted focus entirely to maintaining the data file. See the tools section below for checkers that use our data.
+## Installation
 
----
+### Windows PowerShell
 
-## Tools and Sites That Use WhatsMyName
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m backend.main
+```
 
-### 🌐 Web-based (no install required)
-| Tool | Type | Description |
-|------|------|-------------|
-| [whatsmyname.app](https://whatsmyname.app/) | ![Web](https://img.shields.io/badge/-Web-FF6F00) | The go-to web interface by [Chris Poulter](https://twitter.com/osintcombine). Filters by category, exports to CSV, always pulls the latest data. |
-| [Who Am I](https://chromewebstore.google.com/detail/who-am-i/gdnhlhadhgnhaenfcphpeakdghkccfoo) | ![Chrome Extension](https://img.shields.io/badge/-Chrome%20Extension-4285F4?logo=googlechrome&logoColor=white) | Chrome/Brave extension combining WMN data with Sherlock and Maigret, by [OSINT Liar](https://osintliar.com/). |
-| [K2OSINT Bookmarklet](https://github.com/K2SOsint/Bookmarklets/blob/main/WhatsMyName.js) | ![Bookmarklet](https://img.shields.io/badge/-Bookmarklet-lightgrey) | Browser bookmarklet -- enter a username in a popup, results open in a new tab. |
+### macOS or Linux
 
-### ⌨️ Command-line and scripts
-| Tool | Type | Description |
-|------|------|-------------|
-| [Naminter](https://github.com/3xp0rt/Naminter) | ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white) | Built specifically for this dataset. Supports Cloudflare bypass, browser impersonation, concurrent checking, and extensive config options. |
-| [Blackbird](https://github.com/p1ngul1n0/blackbird) | ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white) | Fast username search that integrates WMN data. |
-| [WhatsMyName-Python](https://github.com/C3n7ral051nt4g3ncy/WhatsMyName-Python) | ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white) | Simple Python script by [@C3n7ral051nt4g3ncy](https://github.com/C3n7ral051nt4g3ncy). |
-| [WhatsMyName-Client](https://github.com/grabowskiadrian/WhatsMyName-Client) | ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white) | Python script with request header and POST support by [@grabowskiadrian](https://github.com/grabowskiadrian). Also useful for testing the JSON config. |
-| [Reveal My Name](https://github.com/yooper/reveal-my-name) | ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white) | The original Python checker that shipped with this project, maintained by [@yooper](https://github.com/yooper). |
-| [WMN Screenshooter](https://github.com/swedishmike/WMN_screenshooter) | ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white) | Selenium-based helper that screenshots identified profile pages. |
-| [sn0int](https://github.com/kpcyrd/sn0int) | ![Rust](https://img.shields.io/badge/-Rust-000000?logo=rust&logoColor=white) | Uses WMN data in the [kpcyrd/whatsmyname](https://sn0int.com/r/kpcyrd/whatsmyname) module. |
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m backend.main
+```
 
-### 🖥️ Desktop and platforms
-| Tool | Type | Description |
-|------|------|-------------|
-| [NameSeeker](https://github.com/funnyzak/name-seeker) | ![Electron](https://img.shields.io/badge/-Electron-47848F?logo=electron&logoColor=white) | Cross-platform desktop app for username and email search across hundreds of sites. Exports to PDF, CSV, and JSON. |
-| [LinkScope](https://github.com/AccentuSoft/LinkScope_Client) | ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white) | Uses WMN in its **Online Identity** category. |
-| [Maltego WhatsMyName Transforms](https://github.com/TURROKS/Maltego_WhatsMyName) | ![Maltego](https://img.shields.io/badge/-Maltego-1A1A1A) | Local Maltego transforms that check usernames in real time using the JSON file. |
-| [Spiderfoot](https://github.com/smicallef/spiderfoot) | ![Python](https://img.shields.io/badge/-Python-3776AB?logo=python&logoColor=white) | Integrates WMN in the `sfp_account` module. ([CLI demo video](https://asciinema.org/a/295923)) |
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser.
 
-### 🐳 Self-hosted and containerized
-| Tool | Type | Description |
-|------|------|-------------|
-| [WhatsMyName-Web](https://github.com/AXRoux/WhatsMyName-Web) | ![Flask](https://img.shields.io/badge/-Flask-000000?logo=flask&logoColor=white) | Simple Flask web app version of WhatsMyName by [@AXRoux](https://github.com/AXRoux/). |
-| [WhatsMyName Docker](https://github.com/kodamaChameleon/wmn-docker) | ![Docker](https://img.shields.io/badge/-Docker-2496ED?logo=docker&logoColor=white) | Docker API wrapper over the WMN tool by [@kodamaChameleon](https://github.com/kodamaChameleon). |
+For development with automatic reload:
 
----
+```bash
+python -m uvicorn backend.main:app --reload
+```
 
-## Help Keep WMN Accurate
+## Configuration
 
-This project only stays useful if the detections stay accurate. Websites change their profile URLs, response codes, and page content constantly. **We need contributors to help find new sites and fix broken detections.**
+The application has sensible defaults and can be configured with environment variables:
 
-You don't need to be a developer. Here's how to help at any level:
+| Variable | Default | Description |
+|---|---:|---|
+| `REQUEST_TIMEOUT` | `10` | Per-request timeout in seconds |
+| `MAX_CONCURRENCY` | `10` | Maximum simultaneous requests |
+| `USER_AGENT` | Local application user agent | HTTP user agent |
+| `MAX_RETRIES` | `1` | Retries for connection and timeout failures |
+| `REQUEST_DELAY` | `0` | Delay between requests in seconds |
+| `WMN_DATA_FILE` | `wmn-data.json` | Optional path to a compatible dataset |
 
-| Experience level | How to contribute |
-|-----------------|-------------------|
-| No technical background | [Submit a site via this form](https://forms.office.com/r/TscnNQqrD1) |
-| Comfortable with GitHub | [Open an issue](https://github.com/WebBreacher/WhatsMyName/issues) with a link to an example profile |
-| Comfortable with JSON and HTTP | Fork the repo, fix or add a detection, and submit a pull request |
+Example in PowerShell:
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed instructions on adding or fixing site detections, including format requirements and examples. Please also read our [Code of Conduct](CODE_OF_CONDUCT.md).
+```powershell
+$env:MAX_CONCURRENCY = "5"
+$env:REQUEST_DELAY = "1"
+$env:REQUEST_TIMEOUT = "15"
+python -m backend.main
+```
 
----
+The scanner is designed for responsible public requests. It does not bypass CAPTCHA, authentication, Cloudflare, access controls, or anti-bot protections. Rate-limited or blocked sites are reported instead of being forcefully bypassed.
 
-## Stay Connected
+## API
 
-Follow the project on [LinkedIn](https://www.linkedin.com/company/whatsmynameproject) for updates.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/health` | Health and active configuration |
+| `GET` | `/api/sites` | Active site metadata from the dataset |
+| `POST` | `/api/scan` | Start a scan; body: `{"username":"example"}` |
+| `GET` | `/api/scan/{scan_id}` | Poll progress and results |
+| `GET` | `/api/history` | Current local-session scan history |
+| `GET` | `/api/scan/{scan_id}/export.json` | Download JSON results |
+| `GET` | `/api/scan/{scan_id}/export.csv` | Download CSV results |
 
----
+Example:
 
-## License
+```bash
+curl -X POST http://127.0.0.1:8000/api/scan \
+  -H "Content-Type: application/json" \
+  -d '{"username":"example"}'
+```
 
-[![Creative Commons License](https://i.creativecommons.org/l/by-sa/4.0/88x31.png)](http://creativecommons.org/licenses/by-sa/4.0/)
+## Testing
 
-This work is licensed under a [Creative Commons Attribution-ShareAlike 4.0 International License](http://creativecommons.org/licenses/by-sa/4.0/).
+Tests use mocked HTTP transports and do not depend on live websites:
+
+```bash
+python -m pytest tests -q
+```
+
+Coverage includes dataset parsing, URL generation, detection rules, malformed site definitions, timeouts, connection failures, unexpected responses, rate limiting, concurrency, API lifecycle, and exports.
+
+## Responsible use and limitations
+
+Only scan usernames and websites where you have a legitimate reason and permission to make requests. Website behavior, profile URLs, response codes, and detection strings can change. A `FOUND` result is an indication based on the dataset rule; it is not proof of identity. A `NOT FOUND`, `ERROR`, or `RATE LIMITED` result can be inconclusive.
+
+## Attribution and license
+
+The underlying WhatsMyName dataset is maintained by the WebBreacher/WhatsMyName community and was created by Micah Hoffman. This repository preserves the original `LICENSE.md`, `wmn-data.json`, and `wmn-data-schema.json`.
+
+The dataset and derived adaptations are licensed under the [Creative Commons Attribution-ShareAlike 4.0 International License](http://creativecommons.org/licenses/by-sa/4.0/). When redistributing this project, keep the attribution and license terms, and share dataset adaptations under the same license.
+
+The local application code in this repository is provided as an enhancement around that dataset. See [LICENSE.md](LICENSE.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for the complete project terms and guidance.

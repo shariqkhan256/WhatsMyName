@@ -145,3 +145,8 @@ docs/_build/
 # WMN checker output reports
 scripts/checker/*-wmncheck.md
 scripts/checker/*-wmncheck-partial.md
+
+# Local web app/test artifacts
+.pytest_cache/
+.pytest-tmp/
+pytest-cache-files-*/
