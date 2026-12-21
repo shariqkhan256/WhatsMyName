@@ -1,0 +1,13 @@
+.git
+.venv
+venv
+data
+reports
+tests
+scripts
+**/__pycache__
+.pytest_cache
+.claude
+.env
+*.md
+!README.md

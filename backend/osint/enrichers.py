@@ -291,10 +291,136 @@ async def lichess(client: httpx.AsyncClient, username: str) -> Profile | None:
                    category="gaming", stats={"games": (u.get("count") or {}).get("all"), "last_seen": iso_from_unix(u.get("seenAt"), millis=True)})
 
 
+# ───────────────────────────── v4: more public APIs ─────────────────────────────
+
+async def stackexchange(client: httpx.AsyncClient, username: str) -> Profile | None:
+    """Stack Overflow user by exact display name, plus every linked Stack Exchange site (one network account)."""
+    data = await _json(client, f"https://api.stackexchange.com/2.3/users?inname={quote(username)}&site=stackoverflow&pagesize=20&order=desc&sort=reputation")
+    items = [u for u in (data or {}).get("items") or [] if (u.get("display_name") or "").lower() == username.lower()]
+    if not items:
+        return None
+    u = items[0]
+    p = Profile("Stack Overflow", u["display_name"], u.get("link"), u.get("display_name"), None, _html_unescape(u.get("location")),
+                website=u.get("website_url") or None, avatar=u.get("profile_image"), created_at=iso_from_unix(u.get("creation_date")), category="coding",
+                stats={"reputation": u.get("reputation"), "badges": u.get("badge_counts"), "user_id": u.get("user_id"), "account_id": u.get("account_id"),
+                       "last_access": iso_from_unix(u.get("last_access_date"))})
+    if u.get("account_id"):
+        assoc = await _json(client, f"https://api.stackexchange.com/2.3/users/{u['account_id']}/associated?pagesize=100") or {}
+        sites = [{"site": a.get("site_name"), "url": a.get("site_url"), "reputation": a.get("reputation"), "user_id": a.get("user_id")} for a in assoc.get("items") or []]
+        p.stats["network_sites"] = sites
+        p.stats["network_site_count"] = len(sites)
+    return p
+
+
+async def codewars(client: httpx.AsyncClient, username: str) -> Profile | None:
+    u = await _json(client, f"https://www.codewars.com/api/v1/users/{quote(username)}")
+    if not u or not u.get("username"):
+        return None
+    return Profile("Codewars", u["username"], f"https://www.codewars.com/users/{u['username']}", u.get("name") or None, None, company=u.get("clan") or None,
+                   category="coding", stats={"honor": u.get("honor"), "rank": ((u.get("ranks") or {}).get("overall") or {}).get("name"),
+                                             "completed": (u.get("codeChallenges") or {}).get("totalCompleted"), "skills": u.get("skills") or [],
+                                             "languages": list(((u.get("ranks") or {}).get("languages") or {}).keys())[:8]})
+
+
+LEETCODE_QUERY = """query($u:String!){matchedUser(username:$u){username profile{realName aboutMe countryName company school websites ranking userAvatar skillTags}
+submitStatsGlobal{acSubmissionNum{difficulty count}}}}"""
+
+
+async def leetcode(client: httpx.AsyncClient, username: str) -> Profile | None:
+    r = await client.post("https://leetcode.com/graphql", json={"query": LEETCODE_QUERY, "variables": {"u": username}},
+                          headers={"Referer": "https://leetcode.com", "User-Agent": BROWSER_UA, "Content-Type": "application/json"})
+    if r.status_code == 429:
+        raise RateLimited("leetcode")
+    if r.status_code >= 400:
+        return None
+    u = ((r.json() or {}).get("data") or {}).get("matchedUser")
+    if not u:
+        return None
+    prof = u.get("profile") or {}
+    solved = {s["difficulty"]: s["count"] for s in ((u.get("submitStatsGlobal") or {}).get("acSubmissionNum") or [])}
+    about = clean_text(prof.get("aboutMe"))
+    return Profile("LeetCode", u["username"], f"https://leetcode.com/u/{u['username']}/", prof.get("realName") or None, about, prof.get("countryName") or None,
+                   prof.get("company") or None, (prof.get("websites") or [None])[0], extract_emails(about), prof.get("userAvatar"),
+                   links=[w for w in prof.get("websites") or [] if w], category="coding",
+                   stats={"school": prof.get("school"), "education": prof.get("school"), "ranking": prof.get("ranking"), "solved": solved.get("All"), "skills": prof.get("skillTags") or []})
+
+
+async def steam(client: httpx.AsyncClient, username: str) -> Profile | None:
+    r = await client.get(f"https://steamcommunity.com/id/{quote(username)}/?xml=1", follow_redirects=True)
+    if r.status_code >= 400 or "<steamID64>" not in r.text:
+        return None
+    x = lambda tag: _html_unescape(_xml_tag(r.text, tag))
+    if x("privacyState") and x("privacyState") != "public":
+        return Profile("Steam", username, f"https://steamcommunity.com/id/{username}", x("steamID"), None, category="gaming", stats={"privacy": x("privacyState"), "steam_id64": x("steamID64")})
+    summary = clean_text(_strip_tags(x("summary") or ""))
+    return Profile("Steam", username, f"https://steamcommunity.com/id/{username}", x("steamID"), summary, x("location") or None,
+                   emails=extract_emails(summary), avatar=x("avatarFull") or None, links=extract_urls(summary), category="gaming",
+                   stats={"real_name": x("realname") or None, "member_since": x("memberSince"), "steam_id64": x("steamID64"), "online_state": x("onlineState"),
+                          "vac_banned": x("vacBanned") == "1"})
+
+
+async def medium(client: httpx.AsyncClient, username: str) -> Profile | None:
+    r = await client.get(f"https://medium.com/feed/@{quote(username)}", headers={"User-Agent": BROWSER_UA}, follow_redirects=True)
+    if r.status_code >= 400 or "<rss" not in r.text[:500]:
+        return None
+    title = _html_unescape(_xml_tag(r.text, "title"))
+    name = re.sub(r"^Stories by (.+?) on Medium$", r"\1", title) if title else None
+    posts = []
+    for item in re.findall(r"<item>(.*?)</item>", r.text, re.S)[:20]:
+        posts.append({"title": _html_unescape(_xml_tag(item, "title")), "url": _xml_tag(item, "link"), "date": _rfc822(_xml_tag(item, "pubDate")),
+                      "tags": [_html_unescape(c) for c in re.findall(r"<category><!\[CDATA\[(.*?)\]\]></category>", item)]})
+    return Profile("Medium", username, f"https://medium.com/@{username}", name, clean_text(_html_unescape(_xml_tag(r.text, "description"))), category="blog",
+                   avatar=_xml_tag(r.text, "url") or None, stats={"recent_posts": posts, "posts_in_feed": len(posts),
+                                                                  "last_activity": posts[0]["date"] if posts else None})
+
+
+async def cratesio(client: httpx.AsyncClient, username: str) -> Profile | None:
+    data = await _json(client, f"https://crates.io/api/v1/users/{quote(username)}")
+    u = (data or {}).get("user")
+    if not u:
+        return None
+    crates = await _json(client, f"https://crates.io/api/v1/crates?user_id={u['id']}&per_page=20") or {}
+    return Profile("crates.io", u["login"], f"https://crates.io/users/{u['login']}", u.get("name") or None, avatar=u.get("avatar"), category="coding",
+                   linked_accounts=[{"service": "github", "handle": u["login"], "url": u.get("url") or f"https://github.com/{u['login']}", "verified": "crates.io GitHub login"}],
+                   stats={"crates": [c["name"] for c in crates.get("crates") or []], "crate_count": (crates.get("meta") or {}).get("total")})
+
+
+async def pypi(client: httpx.AsyncClient, username: str) -> Profile | None:
+    r = await client.get(f"https://pypi.org/user/{quote(username)}/", headers={"User-Agent": BROWSER_UA}, follow_redirects=True)
+    if r.status_code >= 400 or "author-profile" not in r.text:
+        return None
+    name = re.search(r'author-profile__name">\s*([^<]+)', r.text)
+    joined = re.search(r'<time[^>]+datetime="([^"]+)"', r.text)
+    projects = re.findall(r'package-snippet__title">\s*([^<]+)', r.text)
+    avatar = re.search(r'<img[^>]+src="(https://[^"]*gravatar[^"]*|https://pypi-camo[^"]+)"', r.text)
+    return Profile("PyPI", username, f"https://pypi.org/user/{username}/", _html_unescape(name.group(1).strip()) if name else None,
+                   avatar=avatar.group(1) if avatar else None, created_at=joined.group(1) if joined else None, category="coding",
+                   stats={"projects": [p.strip() for p in projects[:20]], "project_count": len(projects)})
+
+
+def _xml_tag(text: str, tag: str) -> str:
+    m = re.search(rf"<{tag}>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</{tag}>", text or "", re.S)
+    return m.group(1).strip() if m else ""
+
+
+def _html_unescape(value: str | None) -> str | None:
+    from html import unescape
+    return unescape(value) if value else value
+
+
+def _rfc822(value: str) -> str | None:
+    from email.utils import parsedate_to_datetime
+    try:
+        return parsedate_to_datetime(value).isoformat()
+    except (TypeError, ValueError):
+        return None
+
+
 ENRICHERS: dict[str, Enricher] = {
     "GitHub": github, "GitLab": gitlab, "dev.to": devto, "Docker Hub": dockerhub, "npm": npm, "Codeforces": codeforces,
     "Reddit": reddit, "Hacker News": hackernews, "Keybase": keybase, "Bluesky": bluesky, "Mastodon": mastodon,
     "Gravatar": gravatar, "Chess.com": chesscom, "Lichess": lichess, "Telegram": telegram,
+    "Stack Overflow": stackexchange, "Codewars": codewars, "LeetCode": leetcode, "Steam": steam, "Medium": medium, "crates.io": cratesio, "PyPI": pypi,
 }
 
 # Linked-account service names → enricher, for recursive pivoting (Maigret-style).
@@ -302,12 +428,15 @@ SERVICE_ENRICHER = {
     "github": "GitHub", "gitlab": "GitLab", "reddit": "Reddit", "hackernews": "Hacker News", "hacker news": "Hacker News",
     "keybase": "Keybase", "bluesky": "Bluesky", "mastodon": "Mastodon", "dev.to": "dev.to", "devto": "dev.to",
     "docker hub": "Docker Hub", "npm": "npm", "telegram": "Telegram", "lichess": "Lichess", "chess.com": "Chess.com", "codeforces": "Codeforces",
+    "stackoverflow": "Stack Overflow", "stack overflow": "Stack Overflow", "codewars": "Codewars", "leetcode": "LeetCode", "steam": "Steam",
+    "medium": "Medium", "pypi": "PyPI", "crates.io": "crates.io",
 }
 
 # WhatsMyName site names that a dedicated enricher already covers (so we skip generic scraping for them).
 COVERED_SITES = {
     "GitHub (User)", "GitHub (Gists)", "GitLab", "dev.to", "Docker Hub (User)", "npm", "Codeforces", "Reddit", "Hacker News",
     "Keybase", "Bluesky Username", "Mastodon API", "Mastodon-mastodon", "Gravatar", "Chess.com", "lichess.org", "Telegram",
+    "Codewars", "LeetCode", "Medium", "pypi", "StackOverflow", "Steam",
 }
 
 

@@ -6,20 +6,22 @@ const link = (u, text, cls = '') => (safeUrl(u) ? `<a class="${cls}" href="${esc
 const fmtDate = (d) => (d ? String(d).slice(0, 10) : '—');
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-const S = { data: null, id: null, timer: null, filter: 'FOUND', cat: null, tab: 'profile', type: 'auto', caps: null, graphKey: '', lastLog: 0 };
+const S = { data: null, id: null, timer: null, filter: 'FOUND', cat: null, tab: 'profile', type: 'auto', caps: null, graphKey: '', lastLog: 0, user: null, redact: false, cases: [] };
+const qs = (extra = {}) => { const p = new URLSearchParams(extra); if (S.redact) p.set('redact', '1'); const t = p.toString(); return t ? `?${t}` : ''; };
 
 /* ───────────────────────── API ───────────────────────── */
 async function api(path, opts = {}) {
-  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const res = await fetch(path, { credentials: 'same-origin', ...opts, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'osint-console', ...(opts.headers || {}) } });
   const body = res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text();
-  if (!res.ok) throw new Error(body?.detail || `Request failed (${res.status})`);
+  if (res.status === 401 && !path.startsWith('/api/auth/')) { if (window.Console) Console.showAuth(); throw new Error('Signed out — please sign in again.'); }
+  if (!res.ok) throw new Error((typeof body?.detail === 'string' ? body.detail : body?.detail?.[0]?.msg) || `Request failed (${res.status})`);
   return body;
 }
 
 async function loadCaps() {
   try {
     S.caps = await api('/api/capabilities');
-    $('caps').innerHTML = `<i></i> ${S.caps.sites} SITES · ${S.caps.enrichers.length} APIS · ${esc(S.caps.search_provider.toUpperCase())}${S.caps.github_token ? ' · GH TOKEN' : ''}${S.caps.hibp ? ' · HIBP' : ''}`;
+    $('caps').innerHTML = `<i></i> ${S.caps.sites} SITES · ${S.caps.enrichers.length} APIS · ${esc(S.caps.search_provider.toUpperCase())}${S.caps.github_token ? ' · GH TOKEN' : ''}${S.caps.hibp ? ' · HIBP' : ''}${S.caps.ai_configured ? ' · AI' : ''}`;
     const sel = $('o-region'), def = (S.caps.default_region !== 'US' ? S.caps.default_region : (navigator.language.split('-')[1] || 'US')).toUpperCase();
     sel.innerHTML = REGIONS.map(([c, n]) => `<option value="${c}" ${c === def ? 'selected' : ''}>${c} · ${n}</option>`).join('');
   } catch { $('caps').innerHTML = '<i class="off"></i> BACKEND OFFLINE'; }
@@ -56,11 +58,20 @@ async function investigate(query, type = S.type) {
     $('authorized').closest('.auth').classList.add('shake'); setTimeout(() => $('authorized').closest('.auth').classList.remove('shake'), 600);
     return;
   }
-  const options = { target_type: type, sweep: $('o-sweep').checked, html_enrich: $('o-html').checked, domain_recon: $('o-domain').checked, max_usernames: +$('o-max').value,
+  const caseId = $('case-select').value, justification = $('justification').value.trim();
+  if (!caseId && justification.length < 8) {
+    say('State the purpose or authorisation for this investigation (engagement, course exercise, consent).', true);
+    $('justification').focus(); $('justification').classList.add('shake'); setTimeout(() => $('justification').classList.remove('shake'), 600);
+    return;
+  }
+  const options = { activity: $('o-activity').checked, history: $('o-history').checked, exif: $('o-exif').checked, org_recon: $('o-org').checked, evidence: $('o-evidence').checked,
+    target_type: type, sweep: $('o-sweep').checked, html_enrich: $('o-html').checked, domain_recon: $('o-domain').checked, max_usernames: +$('o-max').value,
     web_search: $('o-search').checked, crawl: $('o-crawl').checked, crawl_pages: +$('o-pages').value, crawl_depth: +$('o-depth').value,
     respect_robots: $('o-robots').checked, recursive: $('o-recursive').checked, avatar_match: $('o-avatar').checked, default_region: $('o-region').value };
   try {
-    const inv = await api('/api/investigations', { method: 'POST', body: JSON.stringify({ query, authorized: true, options }) });
+    const inv = await api('/api/investigations', { method: 'POST', body: JSON.stringify({ query, authorized: true, options, case_id: caseId || null,
+      case_name: $('case-name').value.trim() || null, justification: justification || null, engagement_id: $('engagement').value.trim() || null }) });
+    if (!caseId) { await Console.loadCases(); $('case-select').value = inv.case_id; Console.caseChanged(); }
     $('query').value = query; updateDetected();
     say(`Investigation started on ${query}.`, false, Voice.active);
     openCase(inv.id); loadHistory();
@@ -78,7 +89,7 @@ function openCase(id) {
 async function poll() {
   if (!S.id) return;
   let d;
-  try { d = await api(`/api/investigations/${S.id}`); } catch (e) { clearInterval(S.timer); S.timer = null; say(e.message, true); return; }
+  try { d = await api(`/api/investigations/${S.id}${qs()}`); } catch (e) { clearInterval(S.timer); S.timer = null; say(e.message, true); return; }
   const wasRunning = S.data?.status === 'running';
   S.data = d; render();
   if (d.status !== 'running') {
@@ -104,19 +115,22 @@ function render() {
   $('m-links').textContent = ident ? ident.linked_accounts.length : '—'; $('m-exposure').textContent = prof ? prof.exposure.score : '—';
   $('t-accounts').textContent = sw.found || ''; $('t-web').textContent = (d.web?.pages?.length || 0) + (d.web?.search?.hits?.length || 0) || ''; $('t-timeline').textContent = prof?.timeline.length || ''; $('t-pivots').textContent = prof?.pivots.length || '';
   $('cancel-btn').hidden = d.status !== 'running';
-  ['report', 'json', 'csv'].forEach((k) => { $(`${k}-btn`).disabled = d.status === 'running'; });
+  ['report', 'export', 'ai', 'monitor'].forEach((k) => { if ($(`${k}-btn`)) $(`${k}-btn`).disabled = d.status === 'running' || (k !== 'report' && k !== 'export' && S.user?.role === 'viewer'); });
+  $('t-analysis').textContent = d.analysis?.self_audit?.items?.length || ''; $('t-history').textContent = (d.history || []).reduce((n, h) => n + (h.changes?.length || 0), 0) || '';
+  $('t-evidence').textContent = d.evidence?.items?.length || ''; $('case-meta').textContent += d.redacted ? ' · REDACTED' : '';
   renderTab();
 }
 
 function renderTab() {
   const d = S.data; if (!d) return;
-  ({ profile: renderProfile, accounts: renderAccounts, graph: renderGraph, timeline: renderTimeline, infra: renderInfra, web: renderWeb, pivots: renderPivots, log: renderLog })[S.tab](d);
+  (RENDERERS[S.tab] || renderProfile)(d);
 }
 
+const RENDERERS = {};
 function avatar(url, label, cls = '') {
   const initials = esc(String(label || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?');
   return safeUrl(url) && $('o-images').checked
-    ? `<img class="av ${cls}" src="${esc(url)}" alt="" referrerpolicy="no-referrer" loading="lazy" onerror="this.outerHTML='<span class=&quot;av ${cls} ph&quot;>${initials}</span>'">`
+    ? `<img class="av ${cls}" src="${esc(url)}" alt="" referrerpolicy="no-referrer" loading="lazy" data-fallback="${initials}">`
     : `<span class="av ${cls} ph">${initials}</span>`;
 }
 
@@ -176,9 +190,10 @@ function renderProfile(d) {
       ${gauge(prof.exposure.score, prof.exposure.level)}
       <ul class="exposed">${exposed}</ul>
       ${ident.interests.length ? `<div class="tags">${ident.interests.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+      ${prof.reverse_image?.length ? `<div class="revimg"><small>REVERSE IMAGE SEARCH</small>${prof.reverse_image.slice(0, 3).map((r) => `<div>${avatar(r.url, r.source, 'sm')}<span>${r.links.map((l) => link(l.url, l.name)).join(' · ')}</span></div>`).join('')}</div>` : ''}
     </aside>
     <div class="idmain">
-      <div class="brief"><div class="brief-head"><p class="eyebrow">INTELLIGENCE BRIEFING</p><button class="ghost" onclick="brief()">🔊 READ ALOUD</button></div><p>${esc(prof.summary)}</p></div>
+      <div class="brief"><div class="brief-head"><p class="eyebrow">INTELLIGENCE BRIEFING</p><button class="ghost" data-action="brief">🔊 READ ALOUD</button></div><p>${esc(prof.summary)}</p></div>
       <div class="facts">
         ${factList('Names', ident.names)}${factList('Locations', ident.locations)}${factList('Organisations / roles', ident.organisations)}
         ${factList('Email addresses', ident.emails, (i) => `<code>${esc(i.value)}</code>`)}${factList('Phone numbers', ident.phones)}${factList('Websites', ident.websites, (i) => link(i.value))}
@@ -273,7 +288,20 @@ function renderInfra(d) {
         ['Site verifications', esc((dns.site_verifications || []).join(', '))], ['Wayback', dm.wayback ? link(dm.wayback.url, 'first capture ' + dm.wayback.first_capture) : '']])}</div>
       <div>${kv([['HTTP', web.status ? `${web.status} · ${link(web.url)}` : ''], ['Title', esc(web.title)], ['Technologies', (web.technologies || []).map((t) => `<span class="tag">${esc(t)}</span>`).join(' ')],
         ['Missing security headers', (web.missing_security_headers || []).map((h) => `<span class="chip bad">${esc(h)}</span>`).join(' ')], ...recs])}</div></div>
+      ${dm.exposure || dm.reverse_ip ? `<div class="icols"><div>${kv([['Open ports (Shodan InternetDB)', esc((dm.exposure?.ports || []).join(', ') || dm.exposure?.note || '—')],
+        ['Known CVEs', (dm.exposure?.vulns || []).map((v) => `<span class="chip bad">${esc(v)}</span>`).join(' ') || '<span class="ok">none listed</span>'], ['CPEs', esc((dm.exposure?.cpes || []).join(', '))]])}</div>
+        <div>${kv([['Co-hosted domains', dm.reverse_ip?.skipped ? `<span class="muted">${esc(dm.reverse_ip.skipped)}</span>` : (dm.reverse_ip?.domains || []).slice(0, 40).map((x) => `<code>${esc(x)}</code>`).join(' ') + (dm.reverse_ip?.total > 40 ? ` +${dm.reverse_ip.total - 40}` : '')],
+        ['Tracking IDs', (dm.web?.tracking || []).map((t) => `<span class="chip">${esc(t.kind)} <code>${esc(t.id)}</code></span>`).join(' ')]])}</div></div>` : ''}
       ${dm.subdomains?.length ? `<details class="subs"><summary>${dm.subdomains.length} subdomains from certificate transparency (${esc(dm.subdomain_source)})</summary><div>${dm.subdomains.map((s) => `<code>${esc(s)}</code>`).join(' ')}</div></details>` : ''}</div>`;
+  }
+  if (d.org) {
+    const o = d.org, f = o.email_format || {}, gh = o.github;
+    html += `<div class="icard"><h3>🏢 Organisation recon · ${esc(o.company)}</h3><div class="icols"><div>${kv([['GitHub org', gh ? `${link(gh.url, gh.name || gh.login)} · ${gh.public_repos} repos · ${(gh.public_members || []).length} public members` : 'none'],
+      ['Email format', f.format ? `<code>${esc(f.format)}</code> (${esc(f.confidence)}, ${f.evidence} addresses)` : 'unknown'], ['Addresses @domain', (o.emails || []).map((e) => `<code>${esc(e)}</code>`).join(' ')],
+      ['Members', (gh?.public_members || []).slice(0, 30).map((m) => link('https://github.com/' + m, m)).join(', ')]])}</div>
+      <div>${kv([['Staff (public search)', (o.employees || []).slice(0, 20).map((e) => `<div>${link(e.url, e.name)} <span class="muted">${esc(e.headline || '')}</span></div>`).join('') || '<span class="muted">none (search throttled or no results)</span>'],
+      ['Candidate addresses', (o.candidates || []).slice(0, 15).map((c) => `<div><code>${esc(c.email)}</code> <span class="muted">${esc(c.status)}</span></div>`).join('')],
+      ['Code-leak search', o.code_leaks?.searched ? ((o.code_leaks.hits || []).map((h) => `<div>${link(h.url, `${h.repo}/${h.path}`)} <span class="muted">${esc(h.term)}</span></div>`).join('') || 'no hits') : `${esc(o.code_leaks?.reason || '')}<br>${(o.code_leaks?.links || []).slice(0, 4).map((l) => link(l.url, l.term)).join(' · ')}`]])}</div></div></div>`;
   }
   $('tab-infra').innerHTML = html || `<div class="empty"><span>◍</span><p>${d.status === 'running' ? 'Infrastructure recon runs after enrichment.' : 'No email or domain was in scope. Investigate an email or domain, or follow a domain pivot.'}</p></div>`;
 }
@@ -319,10 +347,11 @@ function renderLog(d) {
 /* ───────────────────────── history ───────────────────────── */
 async function loadHistory() {
   let rows = [];
-  try { rows = await api('/api/investigations'); } catch { return; }
+  try { rows = await api(`/api/investigations${$('case-filter')?.value ? '?case_id=' + encodeURIComponent($('case-filter').value) : ''}`); } catch { return; }
+  const caseName = (id) => S.cases.find((c) => c.id === id)?.name || '—';
   $('history-list').innerHTML = rows.length ? rows.slice(0, 30).map((r) => `<div class="history-row ${r.id === S.id ? 'current' : ''}">
       <span class="htype">${esc((r.type || '?').toUpperCase())}</span>
-      <span class="hq"><strong>${esc(r.query)}</strong><small class="muted">${esc(r.started_at.slice(0, 16).replace('T', ' '))} · ${r.found} accounts · ${r.profiles} profiles${r.exposure != null ? ' · exposure ' + r.exposure : ''} · ${esc(r.status)}</small></span>
+      <span class="hq"><strong>${esc(r.query)}</strong><small class="muted">${esc(r.started_at.slice(0, 16).replace('T', ' '))} · case ${esc(caseName(r.case_id))} · ${esc(r.created_by || '—')}${r.monitor_id ? ' · monitor' : ''} · ${r.found ?? 0} accounts · ${r.profiles ?? 0} profiles${r.exposure != null ? ' · exposure ' + r.exposure : ''} · ${esc(r.status)}</small></span>
       <button data-open="${r.id}">OPEN</button><button class="danger" data-del="${r.id}" title="Delete case file">✕</button></div>`).join('')
     : '<p class="muted">No investigations yet.</p>';
 }
@@ -330,8 +359,9 @@ async function loadHistory() {
 /* ───────────────────────── exports ───────────────────────── */
 function exportAs(kind) {
   if (!S.id) return;
-  if (kind === 'report') window.open(`/api/investigations/${S.id}/report.html`, '_blank', 'noopener');
-  else location.href = `/api/investigations/${S.id}/export.${kind}`;
+  if (kind === 'report') window.open(`/api/investigations/${S.id}/report.html${qs()}`, '_blank', 'noopener');
+  else if (kind === 'pdf') location.href = `/api/investigations/${S.id}/report.pdf${qs()}`;
+  else location.href = `/api/investigations/${S.id}/export.${kind === 'stix' ? 'stix.json' : kind}${qs()}`;
 }
 
 /* ───────────────────────── messages & voice ───────────────────────── */
@@ -429,6 +459,13 @@ const SLASH = [
   { cmd: '/report', desc: 'open the printable intelligence report', run: () => exportAs('report') },
   { cmd: '/json', desc: 'export the case as JSON', run: () => exportAs('json') },
   { cmd: '/csv', desc: 'export profiles + sweep as CSV', run: () => exportAs('csv') },
+  { cmd: '/pdf', desc: 'download the report as PDF', run: () => exportAs('pdf') },
+  { cmd: '/stix', desc: 'export a STIX 2.1 bundle', run: () => exportAs('stix') },
+  { cmd: '/graphml', desc: 'export the link graph for Maltego / Gephi', run: () => exportAs('graphml') },
+  { cmd: '/ai', desc: 'run the AI analyst on this case', run: () => Console.runAI() },
+  { cmd: '/monitor', desc: 'monitor this target on a schedule', run: () => Console.monitorCurrent() },
+  { cmd: '/redact', desc: 'toggle redaction of emails and phone numbers', run: () => Console.toggleRedact() },
+  { cmd: '/audit', desc: 'self-audit: what this footprint exposes', run: () => setTab('analysis') },
   { cmd: '/pivot <n>', desc: 'investigate pivot number n', run: (a) => followPivot((parseInt(a, 10) || 1) - 1) },
   { cmd: '/cancel', desc: 'stop the running investigation', run: () => S.id && api(`/api/investigations/${S.id}/cancel`, { method: 'POST' }) },
   { cmd: '/help', desc: 'show voice + slash commands', run: () => showHelp() },
@@ -474,7 +511,10 @@ $('history-list').addEventListener('click', async (e) => {
     loadHistory();
   }
 });
-['report', 'json', 'csv'].forEach((k) => $(`${k}-btn`).addEventListener('click', () => exportAs(k)));
+$('report-btn').addEventListener('click', () => exportAs('report'));
+$('export-menu').addEventListener('click', (e) => { const k = e.target.dataset.export; if (k) { exportAs(k); $('export-menu').removeAttribute('open'); } });
+document.addEventListener('click', (e) => { if (e.target.closest('[data-action="brief"]')) brief(); });
+document.addEventListener('error', (e) => { const t = e.target; if (t?.tagName === 'IMG' && t.dataset.fallback !== undefined) { const s = document.createElement('span'); s.className = t.className + ' ph'; s.textContent = t.dataset.fallback; t.replaceWith(s); } }, true);
 $('brief-btn').addEventListener('click', brief);
 $('cancel-btn').addEventListener('click', () => S.id && api(`/api/investigations/${S.id}/cancel`, { method: 'POST' }));
 $('voice-btn').addEventListener('click', () => Voice.toggle());
@@ -491,6 +531,5 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '/' && document.activeElement !== $('query') && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('query').focus(); $('query').value = '/'; renderPalette(); }
 });
 
-loadCaps(); loadHistory();
-const deep = new URLSearchParams(location.search).get('case');
-if (deep) openCase(deep);
+Object.assign(RENDERERS, { profile: renderProfile, accounts: renderAccounts, graph: renderGraph, timeline: renderTimeline, infra: renderInfra, web: renderWeb, pivots: renderPivots, log: renderLog });
+// Bootstrap happens in console.js once the analyst is signed in.

@@ -5,3 +5,5 @@ pytest>=8,<9
 pytest-asyncio>=0.24,<1
 phonenumbers>=8.13,<10
 pillow>=10,<13
+tzdata>=2024.1
+anthropic>=2,<3

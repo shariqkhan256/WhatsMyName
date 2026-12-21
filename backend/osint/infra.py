@@ -14,6 +14,7 @@ from urllib.parse import quote, unquote
 import httpx
 
 from .enrichers import BROWSER_UA, gravatar, gravatar_hash
+from .netintel import internetdb, reverse_ip, tracking_ids
 from .extract import parse_html_meta
 from .targets import FREEMAIL
 
@@ -67,14 +68,16 @@ async def rdap(client: httpx.AsyncClient, domain: str) -> dict[str, Any] | None:
         return None
     data = response.json()
     events = {e.get("eventAction"): e.get("eventDate") for e in data.get("events") or []}
-    registrar = None
+    registrar = registrant = None
     for entity in data.get("entities") or []:
-        if "registrar" in (entity.get("roles") or []):
-            for item in (entity.get("vcardArray") or [None, []])[1]:
-                if item[0] == "fn":
-                    registrar = item[3]
+        roles = entity.get("roles") or []
+        for item in (entity.get("vcardArray") or [None, []])[1]:
+            if "registrar" in roles and item[0] == "fn":
+                registrar = item[3]
+            if "registrant" in roles and item[0] in ("org", "fn") and isinstance(item[3], str) and not re.search(r"redact|privacy|withheld|proxy|protect", item[3], re.I):
+                registrant = registrant or item[3]
     return {
-        "registrar": registrar, "created": events.get("registration"), "expires": events.get("expiration"), "updated": events.get("last changed"),
+        "registrar": registrar, "registrant_org": registrant, "created": events.get("registration"), "expires": events.get("expiration"), "updated": events.get("last changed"),
         "status": data.get("status") or [], "nameservers": [n.get("ldhName", "").lower() for n in data.get("nameservers") or []],
     }
 
@@ -130,7 +133,7 @@ async def http_fingerprint(client: httpx.AsyncClient, domain: str) -> dict[str, 
         return {
             "url": str(response.url), "status": response.status_code, "title": meta.get("title"), "description": meta.get("description"),
             "technologies": list(dict.fromkeys(tech)), "missing_security_headers": [h for h in SECURITY_HEADERS if h not in headers],
-            "https": str(response.url).startswith("https"),
+            "https": str(response.url).startswith("https"), "tracking": tracking_ids(response.text[:2_000_000]),
         }
     return None
 
@@ -163,11 +166,16 @@ async def domain_intel(client: httpx.AsyncClient, domain: str, log=lambda *_: No
         safe("DNS", dns_profile(client, domain)), safe("RDAP", rdap(client, domain)), safe("Certificate transparency", ct_subdomains(client, domain)),
         safe("Wayback", wayback(client, domain)), safe("HTTP", http_fingerprint(client, domain)),
     )
-    hosting = None
+    hosting = exposure = cohosted = None
     if dns_data and dns_data["records"]["A"]:
-        hosting = await safe("IP info", ip_info(client, dns_data["records"]["A"][0]))
+        ip = dns_data["records"]["A"][0]
+        hosting = await safe("IP info", ip_info(client, ip))
+        exposure, cohosted = await asyncio.gather(safe("Shodan InternetDB", internetdb(client, ip)),
+                                                  safe("Reverse IP", reverse_ip(client, ip, (hosting or {}).get("org"))))
+        if exposure and (exposure["ports"] or exposure["vulns"]):
+            log(f"{domain}: Shodan InternetDB lists ports {', '.join(map(str, exposure['ports'][:10]))}" + (f" and {len(exposure['vulns'])} CVEs" if exposure["vulns"] else ""), "found")
     return {"domain": domain, "dns": dns_data, "registration": reg, "subdomains": (subs or {}).get("names", []), "subdomain_source": (subs or {}).get("source"),
-            "wayback": archive, "web": web, "hosting": hosting}
+            "wayback": archive, "web": web, "hosting": hosting, "exposure": exposure, "reverse_ip": cohosted}
 
 
 async def email_intel(client: httpx.AsyncClient, email: str, log=lambda *_: None) -> dict[str, Any]:

@@ -12,7 +12,7 @@ from backend.scanner.models import ResultStatus, SiteResult
 import backend.main as main
 
 
-def test_api_scan_lifecycle_and_exports(monkeypatch):
+def test_api_scan_lifecycle_and_exports(monkeypatch, client):
     replacement = ScanManager(Settings())
     replacement.sites = replacement.sites[:1]
 
@@ -23,7 +23,7 @@ def test_api_scan_lifecycle_and_exports(monkeypatch):
 
     monkeypatch.setattr("backend.api.manager.Scanner", FakeScanner)
     monkeypatch.setattr(main, "manager", replacement)
-    with TestClient(main.app) as client:
+    if True:
         assert client.get("/api/health").status_code == 200
         created = client.post("/api/scan", json={"username": "alice"})
         assert created.status_code == 202

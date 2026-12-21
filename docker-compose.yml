@@ -1,0 +1,23 @@
+services:
+  osint:
+    build: .
+    image: whatsmyname-osint:4
+    # Published on localhost only: put a TLS reverse proxy in front before exposing it to a network.
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - osint-data:/data
+    environment:
+      DEFAULT_REGION: ${DEFAULT_REGION:-US}
+      OSINT_RETENTION_DAYS: ${OSINT_RETENTION_DAYS:-30}
+      OSINT_SESSION_HOURS: ${OSINT_SESSION_HOURS:-12}
+      # Optional integrations — leave unset to disable.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      HIBP_API_KEY: ${HIBP_API_KEY:-}
+      BRAVE_API_KEY: ${BRAVE_API_KEY:-}
+      NUMVERIFY_API_KEY: ${NUMVERIFY_API_KEY:-}
+    restart: unless-stopped
+
+volumes:
+  osint-data:

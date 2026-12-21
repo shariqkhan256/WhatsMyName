@@ -129,7 +129,7 @@ async def test_investigator_runs_all_phases(monkeypatch):
         await Investigator(Settings(), [], client).run(inv)
     data = inv.payload()
     assert data["status"] == "completed" and data["profiles"][0]["display_name"] == "Jane Doe"
-    assert [p["status"] for p in data["phases"]] == ["done", "skipped", "done", "skipped", "skipped", "done"]
+    assert [p["status"] for p in data["phases"]] == ["done", "skipped", "done", "skipped", "skipped", "done", "done", "done", "skipped"]
     html = render_report(data)
     assert "Jane Doe" in html and "<script" not in html
 
@@ -142,33 +142,35 @@ def test_report_escapes_hostile_content():
     assert "<script>alert" not in html and "<img src=x" not in html and 'href="javascript:' not in html
 
 
-def test_api_requires_authorisation_and_runs(monkeypatch, tmp_path):
+def test_api_requires_authorisation_and_runs(monkeypatch, client, isolated):
+    store, mgr, _ = isolated
+
     async def fake_run(self, inv):
         inv.status = "completed"
         inv.profile = {"summary": "ok", "identity": {}, "timeline": [], "pivots": [], "exposure": {"score": 1}}
         inv.finished_at = inv.started_at
 
     monkeypatch.setattr(Investigator, "run", fake_run)
-    monkeypatch.setattr(main, "investigations", InvestigationManager(Settings(), [], tmp_path))
-    with TestClient(main.app) as client:
-        assert client.post("/api/investigations", json={"query": "jane"}).status_code == 403
-        created = client.post("/api/investigations", json={"query": "jane", "authorized": True})
-        assert created.status_code == 202
-        inv_id = created.json()["id"]
-        for _ in range(50):
-            data = client.get(f"/api/investigations/{inv_id}").json()
-            if data["status"] != "running":
-                break
-            asyncio.run(asyncio.sleep(0.01))
-        assert data["status"] == "completed"
-        assert client.get("/api/investigations").json()[0]["id"] == inv_id
-        assert "ok" in client.get(f"/api/investigations/{inv_id}/report.html").text
-        assert client.get(f"/api/investigations/{inv_id}/export.csv").status_code == 200
-        assert (tmp_path / f"{inv_id}.json").exists()
-        assert client.delete(f"/api/investigations/{inv_id}").json()["deleted"]
-        assert client.get(f"/api/investigations/{inv_id}").status_code == 404
-    # persisted case files reload on restart
-    assert InvestigationManager(Settings(), [], tmp_path).saved == {}
+    assert client.post("/api/investigations", json={"query": "jane", "justification": "course exercise"}).status_code == 403
+    assert client.post("/api/investigations", json={"query": "jane", "authorized": True}).status_code == 422  # no purpose stated
+    created = client.post("/api/investigations", json={"query": "jane", "authorized": True, "justification": "course exercise"})
+    assert created.status_code == 202
+    inv_id = created.json()["id"]
+    for _ in range(50):
+        data = client.get(f"/api/investigations/{inv_id}").json()
+        if data["status"] != "running" and inv_id not in mgr.live:
+            break
+        asyncio.run(asyncio.sleep(0.01))
+    assert data["status"] == "completed" and data["case_id"] == created.json()["case_id"]
+    assert client.get("/api/investigations").json()[0]["id"] == inv_id
+    assert "ok" in client.get(f"/api/investigations/{inv_id}/report.html").text
+    assert client.get(f"/api/investigations/{inv_id}/export.csv").status_code == 200
+    assert store.investigation(inv_id)["status"] == "completed"
+    assert client.delete(f"/api/investigations/{inv_id}").json()["deleted"]
+    assert client.get(f"/api/investigations/{inv_id}").status_code == 404
+    actions = [e["action"] for e in store.audit_log()]
+    assert {"auth.setup", "case.create", "investigation.start", "export.report", "investigation.delete"} <= set(actions)
+    assert store.verify_audit()["valid"]
 
 
 def test_scraped_page_titles_are_not_name_evidence():

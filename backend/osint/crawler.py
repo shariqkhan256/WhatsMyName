@@ -34,6 +34,7 @@ from . import phone as phonemod
 from .enrichers import BROWSER_UA
 from .extract import clean_text, domain_of, extract_emails, parse_html_meta
 from .models import Profile
+from .netintel import tracking_ids
 from .search import classify_social, host_is_search_engine
 
 LINK_IN_BIO = {"linktr.ee", "beacons.ai", "bio.link", "carrd.co", "about.me", "lnk.bio", "solo.to", "taplink.cc", "campsite.bio",
@@ -63,6 +64,8 @@ class Page:
     platform: dict[str, Any] = field(default_factory=dict)
     followed: int = 0
     note: str | None = None
+    tracking: list[dict[str, str]] = field(default_factory=list)
+    images: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -262,6 +265,10 @@ class Crawler:
             if page.person.get("telephone") and (num := phonemod.normalise(page.person["telephone"], self.default_region)):
                 page.phones = list(dict.fromkeys(page.phones + [num]))
         page.platform = _platform_meta(host, meta, html)
+        page.tracking = tracking_ids(html)
+        if page.kind in ("owner", "domain", "link-in-bio"):  # photos the person published themselves → EXIF candidates
+            srcs = re.findall(r'<img\b[^>]*?\ssrc=["\']([^"\']+\.(?:jpe?g|tiff?)(?:\?[^"\']*)?)["\']', html, re.I)
+            page.images = list(dict.fromkeys(urljoin(page.final_url, unescape(u)) for u in srcs + ([image] if re.search(r"\.jpe?g", image, re.I) else [])))[:12]
 
         bio_links, bio_text = _next_data_links(html) if page.kind == "link-in-bio" else ([], "")
         if bio_text and not page.description:

@@ -8,11 +8,28 @@
 </head>
 <body>
   <div class="grid-bg"></div>
-  <main class="shell">
+  <div id="auth-screen" class="auth-screen" hidden>
+    <form id="auth-form" class="auth-card" autocomplete="on">
+      <div class="brand"><span class="mark">W</span><div><strong>WhatsMyName <em>// OSINT</em></strong><small>AUTHORISED ANALYSTS ONLY</small></div></div>
+      <h2 id="auth-title">Sign in</h2>
+      <p id="auth-hint" class="muted">Every action in this console is recorded in a tamper-evident audit log.</p>
+      <label>Username<input id="auth-user" autocomplete="username" required minlength="3" maxlength="40" pattern="[A-Za-z0-9._-]+" /></label>
+      <label>Password<input id="auth-pass" type="password" autocomplete="current-password" required /></label>
+      <label id="auth-pass2-wrap" hidden>Confirm password<input id="auth-pass2" type="password" autocomplete="new-password" /></label>
+      <button id="auth-go" type="submit">SIGN IN ↗</button>
+      <p id="auth-msg" class="message err" role="alert"></p>
+    </form>
+  </div>
+  <main class="shell" id="shell" hidden>
     <header class="topbar">
       <div class="brand"><span class="mark">W</span><div><strong>WhatsMyName <em>// OSINT</em></strong><small>LOCAL IDENTITY INTELLIGENCE CONSOLE</small></div></div>
       <div class="top-actions">
         <span id="caps" class="live"><i></i> LOADING…</span>
+        <button id="redact-btn" class="ghost tb" title="Mask emails and phone numbers everywhere (presentation mode)" aria-pressed="false">◐ REDACT</button>
+        <button id="monitors-btn" class="ghost tb" title="Scheduled monitoring and alerts">⏱ MONITORS <i id="alert-count"></i></button>
+        <button id="admin-btn" class="ghost tb" hidden title="Users, audit log, retention">⚙ ADMIN</button>
+        <span id="user-badge" class="user-badge"></span>
+        <button id="logout-btn" class="ghost tb" title="Sign out">⎋</button>
         <button id="voice-btn" class="voice-btn" title="Voice control (Alt+V or /voice)" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2Z"/></svg><span>VOICE</span></button>
       </div>
     </header>
@@ -52,8 +69,19 @@
             <label><input type="checkbox" id="o-avatar" checked /> Avatar perceptual-hash matching</label>
             <label>Phone default country <select id="o-region"></select></label>
             <label>Usernames to sweep <select id="o-max"><option>1</option><option>2</option><option>3</option></select></label>
+            <label><input type="checkbox" id="o-activity" checked /> Public activity → pattern-of-life, stylometry, topics</label>
+            <label><input type="checkbox" id="o-history" checked /> Wayback Machine profile history</label>
+            <label><input type="checkbox" id="o-exif" checked /> EXIF / GPS from published photos</label>
+            <label><input type="checkbox" id="o-org" checked /> Organisation recon (domain targets)</label>
+            <label><input type="checkbox" id="o-evidence" /> Capture hashed evidence + screenshots</label>
             <label><input type="checkbox" id="o-images" checked /> Load remote avatars <small>(contacts third-party hosts)</small></label>
           </details>
+        </div>
+        <div class="caserow">
+          <select id="case-select" title="Case file"><option value="">＋ New case</option></select>
+          <input id="case-name" placeholder="New case name (optional)" maxlength="120" />
+          <input id="engagement" placeholder="Engagement / ticket ID" maxlength="80" />
+          <input id="justification" placeholder="Purpose / authorisation — required, recorded in the audit log" maxlength="1000" />
         </div>
         <label class="auth"><input type="checkbox" id="authorized" /> I am authorised to investigate this target (my own identity, a consenting subject, or an approved engagement / course exercise).</label>
       </form>
@@ -66,9 +94,12 @@
         <div class="actions">
           <button id="brief-btn" class="ghost" title="Read the briefing aloud">🔊 BRIEF</button>
           <button id="cancel-btn" class="ghost danger" hidden>■ STOP</button>
+          <button id="ai-btn" class="ghost" disabled title="AI analyst (sends the case to the Claude API)">✦ AI</button>
+          <button id="monitor-btn" class="ghost" disabled title="Re-run this investigation on a schedule">⏱ MONITOR</button>
           <button id="report-btn" class="ghost" disabled>⎙ REPORT</button>
-          <button id="json-btn" class="ghost" disabled>↓ JSON</button>
-          <button id="csv-btn" class="ghost" disabled>↓ CSV</button>
+          <details id="export-menu" class="menu"><summary id="export-btn" class="ghost">↓ EXPORT</summary><div>
+            <button data-export="pdf">PDF report</button><button data-export="json">JSON case file</button><button data-export="csv">CSV</button>
+            <button data-export="graphml">GraphML (Maltego / Gephi)</button><button data-export="stix">STIX 2.1 bundle</button></div></details>
         </div>
       </div>
       <ol id="phases" class="phases"></ol>
@@ -81,7 +112,7 @@
       </div>
 
       <nav id="tabs" class="tabs" role="tablist">
-        <button data-tab="profile" class="active">PROFILE</button><button data-tab="accounts">ACCOUNTS <i id="t-accounts"></i></button><button data-tab="graph">GRAPH</button><button data-tab="timeline">TIMELINE <i id="t-timeline"></i></button><button data-tab="infra">INTEL</button><button data-tab="web">WEB <i id="t-web"></i></button><button data-tab="pivots">PIVOTS <i id="t-pivots"></i></button><button data-tab="log">LOG</button>
+        <button data-tab="profile" class="active">PROFILE</button><button data-tab="accounts">ACCOUNTS <i id="t-accounts"></i></button><button data-tab="graph">GRAPH</button><button data-tab="timeline">TIMELINE <i id="t-timeline"></i></button><button data-tab="analysis">ANALYSIS <i id="t-analysis"></i></button><button data-tab="infra">INTEL</button><button data-tab="web">WEB <i id="t-web"></i></button><button data-tab="history">HISTORY <i id="t-history"></i></button><button data-tab="evidence">EVIDENCE <i id="t-evidence"></i></button><button data-tab="notes">NOTES <i id="t-notes"></i></button><button data-tab="pivots">PIVOTS <i id="t-pivots"></i></button><button data-tab="log">LOG</button>
       </nav>
 
       <div id="tab-profile" class="tab active"></div>
@@ -94,15 +125,37 @@
       <div id="tab-timeline" class="tab"></div>
       <div id="tab-infra" class="tab"></div>
       <div id="tab-web" class="tab"></div>
+      <div id="tab-analysis" class="tab"></div>
+      <div id="tab-history" class="tab"></div>
+      <div id="tab-evidence" class="tab"></div>
+      <div id="tab-notes" class="tab"></div>
       <div id="tab-pivots" class="tab"></div>
       <div id="tab-log" class="tab"><div id="log" class="log"></div></div>
     </section>
 
-    <section class="history"><div class="panel-head"><div><p class="eyebrow">CASE FILES</p><h2>Investigations</h2></div></div><div id="history-list" class="history-list"><p class="muted">No investigations yet.</p></div></section>
-    <footer>PASSIVE, PUBLIC SOURCES ONLY · NO LOGINS · NO PROTECTION BYPASS · DATASET: WEBBREACHER / WHATSMYNAME (CC BY-SA 4.0) · ALL REQUESTS RUN FROM THIS MACHINE</footer>
+    <section id="monitors-panel" class="panel" hidden>
+      <div class="panel-head"><div><p class="eyebrow">CONTINUOUS MONITORING</p><h2>Monitors &amp; alerts</h2></div><div class="actions"><button id="alerts-seen" class="ghost">✓ MARK ALL SEEN</button><button class="ghost" data-close="monitors-panel">✕</button></div></div>
+      <div id="monitors-list"></div><h4 class="sub">Recent alerts</h4><div id="alerts-list" class="alerts"></div>
+    </section>
+    <section id="admin-panel" class="panel" hidden>
+      <div class="panel-head"><div><p class="eyebrow">ADMINISTRATION</p><h2>Users · audit log · retention</h2></div><div class="actions"><button class="ghost" data-close="admin-panel">✕</button></div></div>
+      <div class="admin-grid">
+        <div><h4 class="sub">Analysts</h4><div id="users-list"></div>
+          <form id="user-form" class="inline-form"><input id="nu-name" placeholder="username" required minlength="3" /><input id="nu-pass" type="password" placeholder="initial password (10+ chars)" required minlength="10" autocomplete="new-password" />
+            <select id="nu-role"><option value="analyst">analyst</option><option value="viewer">viewer (masked data, read-only)</option><option value="admin">admin</option></select><button>ADD</button></form>
+          <h4 class="sub">Retention</h4><p id="retention-info" class="muted"></p><button id="retention-run" class="ghost">⌫ PURGE EXPIRED NOW</button>
+          <h4 class="sub">My password</h4><form id="pw-form" class="inline-form"><input id="pw-cur" type="password" placeholder="current" autocomplete="current-password" required /><input id="pw-new" type="password" placeholder="new (10+ chars)" autocomplete="new-password" required minlength="10" /><button>CHANGE</button></form>
+        </div>
+        <div><h4 class="sub">Audit log <span id="chain-status"></span></h4><input id="audit-filter" placeholder="filter by action prefix, e.g. export / auth / investigation" /><div id="audit-list" class="audit"></div></div>
+      </div>
+    </section>
+
+    <section class="history"><div class="panel-head"><div><p class="eyebrow">CASE FILES</p><h2>Investigations</h2></div><div class="actions"><select id="case-filter"><option value="">All cases</option></select><button id="case-close" class="ghost" hidden>CLOSE CASE</button></div></div><div id="history-list" class="history-list"><p class="muted">No investigations yet.</p></div></section>
+    <footer>v4 · PASSIVE, PUBLIC SOURCES ONLY · NO LOGINS · NO PROTECTION BYPASS · DATASET: WEBBREACHER / WHATSMYNAME (CC BY-SA 4.0) · ALL REQUESTS RUN FROM THIS MACHINE</footer>
   </main>
   <script src="/static/voice.js"></script>
   <script src="/static/graph.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/console.js"></script>
 </body>
 </html>

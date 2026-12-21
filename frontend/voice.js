@@ -5,7 +5,7 @@
   const NUMBERS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, first: 1, second: 2, third: 3, fourth: 4, fifth: 5 };
   const TABS = { profile: 'profile', identity: 'profile', overview: 'profile', accounts: 'accounts', account: 'accounts', results: 'accounts', sites: 'accounts',
     graph: 'graph', map: 'graph', network: 'graph', timeline: 'timeline', history: 'timeline', infrastructure: 'infra', infra: 'infra', domain: 'infra', domains: 'infra',
-    email: 'infra', dns: 'infra', intel: 'infra', phone: 'infra', web: 'web', crawler: 'web', crawl: 'web', search: 'web', dorks: 'web', pivots: 'pivots', pivot: 'pivots', leads: 'pivots', log: 'log', logs: 'log', console: 'log', terminal: 'log' };
+    email: 'infra', dns: 'infra', intel: 'infra', analysis: 'analysis', behaviour: 'analysis', behavior: 'analysis', audit: 'analysis', history: 'history', wayback: 'history', archive: 'history', evidence: 'evidence', screenshots: 'evidence', images: 'evidence', notes: 'notes', phone: 'infra', web: 'web', crawler: 'web', crawl: 'web', search: 'web', dorks: 'web', pivots: 'pivots', pivot: 'pivots', leads: 'pivots', log: 'log', logs: 'log', console: 'log', terminal: 'log' };
 
   /** Turn dictated text into an identifier: "john dot doe at gmail dot com" → "john.doe@gmail.com". */
   function normaliseTarget(spoken, type) {
@@ -136,6 +136,9 @@
       ['investigate name Jane Doe', 'full-name search with username permutations'],
       ['investigate phone plus nine two three zero zero …', 'phone-number intelligence'],
       ['show web', 'search dorks, crawled pages and recursive pivots'],
+      ['show analysis', 'pattern of life, stylometry, interests, self-audit'],
+      ['show history', 'Wayback Machine profile history'],
+      ['show evidence', 'hashed evidence + image intelligence'],
       ['show graph / timeline / accounts / pivots / log', 'switch tabs'],
       ['brief me', 'read the intelligence summary aloud'],
       ['who is it / where are they', 'quick spoken answers'],

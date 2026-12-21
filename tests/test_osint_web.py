@@ -221,3 +221,23 @@ async def test_recursive_pivot_enriches_linked_handles(monkeypatch):
     gh = next(p for p in data["profiles"] if p["username"] == "jane-gh")
     assert gh["via"].startswith("recursive pivot") and data["web"]["pivoted"][0]["found"]
     assert set(data["profile"]["identity"]["primary_cluster"]) == {"Keybase", "GitHub"}
+
+
+
+@pytest.mark.asyncio
+async def test_site_default_avatars_are_dropped_without_crashing():
+    """Regression: 3+ same-site profiles sharing a default avatar used to raise KeyError."""
+    import io
+    from PIL import Image
+    from backend.osint import imagematch
+    from backend.osint.models import Profile
+
+    img = Image.new("RGB", (32, 32))
+    for x in range(32):
+        img.putpixel((x, x), (255, 255, 255))
+    buf = io.BytesIO(); img.save(buf, "PNG"); png = buf.getvalue()
+    ps = [Profile("Gravatar", f"u{i}", avatar=f"https://img.test/{i}.png") for i in range(4)]
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, content=png, headers={"content-type": "image/png"}))
+    async with httpx.AsyncClient(transport=transport) as client:
+        kept = await imagematch.hash_avatars(client, ps)
+    assert kept == 0 and not any("avatar_hash" in p.stats for p in ps)

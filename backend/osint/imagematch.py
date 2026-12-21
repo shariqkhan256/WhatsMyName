@@ -78,11 +78,15 @@ async def hash_avatars(client: httpx.AsyncClient, profiles: list[Profile], limit
     await asyncio.gather(*(one(p) for p in targets))
     hashed = [p for p in targets if "avatar_hash" in p.stats]
     # A hash shared by many accounts on the same site family is a site default, not a person.
-    counts: dict[str, set[str]] = {}
+    families: dict[str, set[str]] = {}
+    totals: dict[str, int] = {}
     for p in hashed:
-        counts.setdefault(p.stats["avatar_hash"], set()).add(p.platform.split(".")[0].split(" ")[0].lower())
+        h = p.stats["avatar_hash"]
+        families.setdefault(h, set()).add(p.platform.split(".")[0].split(" ")[0].lower())
+        totals[h] = totals.get(h, 0) + 1
+    defaults = {h for h, fam in families.items() if len(fam) == 1 and totals[h] > 2}
     for p in hashed:
-        if len(counts[p.stats["avatar_hash"]]) == 1 and sum(1 for q in hashed if q.stats["avatar_hash"] == p.stats["avatar_hash"]) > 2:
+        if p.stats["avatar_hash"] in defaults:
             p.stats.pop("avatar_hash")
     return sum(1 for p in targets if "avatar_hash" in p.stats)
 
