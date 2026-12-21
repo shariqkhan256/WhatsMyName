@@ -150,3 +150,7 @@ scripts/checker/*-wmncheck-partial.md
 .pytest_cache/
 .pytest-tmp/
 pytest-cache-files-*/
+
+# OSINT investigation case files (contain personal data — never commit)
+data/
+reports/

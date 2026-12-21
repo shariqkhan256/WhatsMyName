@@ -3,33 +3,106 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>WhatsMyName · Username Discovery</title>
+  <title>WhatsMyName · OSINT Console</title>
   <link rel="stylesheet" href="/static/app.css" />
 </head>
 <body>
   <div class="grid-bg"></div>
   <main class="shell">
     <header class="topbar">
-      <div class="brand"><span class="mark">W</span><div><strong>WhatsMyName</strong><small>LOCAL INTELLIGENCE CONSOLE</small></div></div>
-      <span class="live"><i></i> LOCAL / READY</span>
+      <div class="brand"><span class="mark">W</span><div><strong>WhatsMyName <em>// OSINT</em></strong><small>LOCAL IDENTITY INTELLIGENCE CONSOLE</small></div></div>
+      <div class="top-actions">
+        <span id="caps" class="live"><i></i> LOADING…</span>
+        <button id="voice-btn" class="voice-btn" title="Voice control (Alt+V or /voice)" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2Z"/></svg><span>VOICE</span></button>
+      </div>
     </header>
+
+    <div id="voice-hud" class="voice-hud" hidden>
+      <div class="wave"><i></i><i></i><i></i><i></i><i></i></div>
+      <div><small id="voice-state">LISTENING</small><p id="voice-text">Say “investigate octocat” or “help”.</p></div>
+      <button id="voice-close" class="ghost">✕</button>
+    </div>
+
     <section class="hero">
-      <p class="eyebrow">IDENTITY RECONNAISSANCE</p>
-      <h1>Username <em>Discovery</em></h1>
-      <p class="lede">Search the preserved WhatsMyName dataset across public profiles with a transparent, local-first scan.</p>
-      <form id="scan-form" class="searchbar"><input id="username" autocomplete="off" placeholder="Enter a username…" maxlength="120" required /><button>SCAN <span>↗</span></button></form>
-      <p id="message" class="message"></p>
+      <p class="eyebrow">IDENTITY RECONNAISSANCE · PASSIVE OSINT</p>
+      <h1>Build a <em>profile</em> from one identifier.</h1>
+      <p class="lede">Username, email, phone number, domain, full name or profile URL. The console sweeps 700+ sites, enriches hits through 15 platform APIs, runs email · phone · domain intel, dorks search engines, crawls the person's own pages and link-in-bio profiles, follows linked handles recursively, matches avatars by perceptual hash — then correlates everything into one identity profile.</p>
+
+      <form id="scan-form" class="command" autocomplete="off">
+        <div class="searchbar">
+          <span class="prompt">›</span>
+          <input id="query" placeholder="octocat · jane@company.com · +92 300 1234567 · example.com · Jane Doe   —   / for commands" maxlength="200" />
+          <button type="button" id="mic-inline" class="mic-inline" title="Dictate"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2Z"/></svg></button>
+          <button id="go" type="submit">INVESTIGATE <span>↗</span></button>
+        </div>
+        <div id="palette" class="palette" hidden></div>
+        <div class="controls">
+          <div id="types" class="segmented" role="radiogroup" aria-label="Target type">
+            <button type="button" data-type="auto" class="active">AUTO</button><button type="button" data-type="username">USERNAME</button><button type="button" data-type="email">EMAIL</button><button type="button" data-type="phone">PHONE</button><button type="button" data-type="domain">DOMAIN</button><button type="button" data-type="name">FULL NAME</button>
+          </div>
+          <span id="detected" class="detected"></span>
+          <details class="opts"><summary>OPTIONS</summary>
+            <label><input type="checkbox" id="o-sweep" checked /> Username sweep (700+ sites)</label>
+            <label><input type="checkbox" id="o-html" checked /> Scrape public metadata from found profiles</label>
+            <label><input type="checkbox" id="o-domain" checked /> Passive domain recon</label>
+            <label><input type="checkbox" id="o-search" checked /> Search-engine dorking</label>
+            <label><input type="checkbox" id="o-crawl" checked /> Identity crawler · pages <select id="o-pages"><option>25</option><option selected>50</option><option>100</option></select> depth <select id="o-depth"><option>1</option><option selected>2</option><option>3</option></select></label>
+            <label><input type="checkbox" id="o-robots" checked /> Respect robots.txt</label>
+            <label><input type="checkbox" id="o-recursive" checked /> Recursive pivots on linked handles</label>
+            <label><input type="checkbox" id="o-avatar" checked /> Avatar perceptual-hash matching</label>
+            <label>Phone default country <select id="o-region"></select></label>
+            <label>Usernames to sweep <select id="o-max"><option>1</option><option>2</option><option>3</option></select></label>
+            <label><input type="checkbox" id="o-images" checked /> Load remote avatars <small>(contacts third-party hosts)</small></label>
+          </details>
+        </div>
+        <label class="auth"><input type="checkbox" id="authorized" /> I am authorised to investigate this target (my own identity, a consenting subject, or an approved engagement / course exercise).</label>
+      </form>
+      <p id="message" class="message" role="status"></p>
     </section>
-    <section class="panel" aria-live="polite">
-      <div class="panel-head"><div><p class="eyebrow">SCAN TELEMETRY</p><h2 id="scan-title">Awaiting target</h2></div><div class="actions"><button id="json-btn" class="ghost" disabled>↓ JSON</button><button id="csv-btn" class="ghost" disabled>↓ CSV</button></div></div>
-      <div class="progress"><div id="progress-fill"></div></div><div class="progress-meta"><span id="progress-label">0% · 0 / 0 sites checked</span><span id="duration"></span></div>
-      <div class="metrics"><div><b id="total">—</b><span>TOTAL SITES</span></div><div class="found"><b id="found">—</b><span>FOUND</span></div><div><b id="not-found">—</b><span>NOT FOUND</span></div><div class="errors"><b id="errors">—</b><span>ERRORS</span></div><div class="limited"><b id="limited">—</b><span>RATE LIMITED</span></div></div>
-      <div class="result-tools"><input id="filter-search" placeholder="Filter sites or URLs…" /><div id="filters" class="filters"><button data-filter="ALL">ALL</button><button class="active" data-filter="FOUND">FOUND</button><button data-filter="NOT FOUND">NOT FOUND</button><button data-filter="ERROR">ERROR</button><button data-filter="RATE LIMITED">LIMITED</button></div></div>
-      <div id="results" class="results"><div class="empty"><span>◎</span><p>Start a scan to populate intelligence results.</p></div></div>
+
+    <section id="workspace" class="panel" hidden>
+      <div class="panel-head">
+        <div><p class="eyebrow" id="case-meta">CASE</p><h2 id="case-title">Awaiting target</h2></div>
+        <div class="actions">
+          <button id="brief-btn" class="ghost" title="Read the briefing aloud">🔊 BRIEF</button>
+          <button id="cancel-btn" class="ghost danger" hidden>■ STOP</button>
+          <button id="report-btn" class="ghost" disabled>⎙ REPORT</button>
+          <button id="json-btn" class="ghost" disabled>↓ JSON</button>
+          <button id="csv-btn" class="ghost" disabled>↓ CSV</button>
+        </div>
+      </div>
+      <ol id="phases" class="phases"></ol>
+      <div class="progress"><div id="progress-fill"></div></div>
+      <div class="progress-meta"><span id="progress-label">—</span><span id="duration"></span></div>
+      <div class="metrics">
+        <div><b id="m-sites">—</b><span>SITES CHECKED</span></div><div class="found"><b id="m-found">—</b><span>ACCOUNTS FOUND</span></div>
+        <div class="cyan"><b id="m-profiles">—</b><span>PROFILES ENRICHED</span></div><div class="amber"><b id="m-links">—</b><span>LINKED IDENTITIES</span></div>
+        <div class="red"><b id="m-exposure">—</b><span>EXPOSURE SCORE</span></div>
+      </div>
+
+      <nav id="tabs" class="tabs" role="tablist">
+        <button data-tab="profile" class="active">PROFILE</button><button data-tab="accounts">ACCOUNTS <i id="t-accounts"></i></button><button data-tab="graph">GRAPH</button><button data-tab="timeline">TIMELINE <i id="t-timeline"></i></button><button data-tab="infra">INTEL</button><button data-tab="web">WEB <i id="t-web"></i></button><button data-tab="pivots">PIVOTS <i id="t-pivots"></i></button><button data-tab="log">LOG</button>
+      </nav>
+
+      <div id="tab-profile" class="tab active"></div>
+      <div id="tab-accounts" class="tab">
+        <div class="result-tools"><input id="filter-search" placeholder="Filter sites or URLs…" /><div id="filters" class="filters"><button data-filter="ALL">ALL</button><button class="active" data-filter="FOUND">FOUND</button><button data-filter="NOT FOUND">NOT FOUND</button><button data-filter="ERROR">ERROR</button><button data-filter="RATE LIMITED">LIMITED</button></div></div>
+        <div id="cat-chips" class="cat-chips"></div>
+        <div id="results" class="results"></div>
+      </div>
+      <div id="tab-graph" class="tab"><div class="graph-wrap"><svg id="graph" role="img" aria-label="Identity link graph"></svg><div id="graph-legend" class="legend"></div><div id="graph-tip" class="graph-tip" hidden></div></div></div>
+      <div id="tab-timeline" class="tab"></div>
+      <div id="tab-infra" class="tab"></div>
+      <div id="tab-web" class="tab"></div>
+      <div id="tab-pivots" class="tab"></div>
+      <div id="tab-log" class="tab"><div id="log" class="log"></div></div>
     </section>
-    <section class="history"><div class="panel-head"><div><p class="eyebrow">SESSION MEMORY</p><h2>Recent scans</h2></div></div><div id="history-list" class="history-list"><p class="muted">No scans in this browser session.</p></div></section>
-    <footer>DATASET SOURCE: WEBBREACHER / WHATSMYNAME · CC BY-SA 4.0 · ALL REQUESTS RUN FROM THIS MACHINE</footer>
+
+    <section class="history"><div class="panel-head"><div><p class="eyebrow">CASE FILES</p><h2>Investigations</h2></div></div><div id="history-list" class="history-list"><p class="muted">No investigations yet.</p></div></section>
+    <footer>PASSIVE, PUBLIC SOURCES ONLY · NO LOGINS · NO PROTECTION BYPASS · DATASET: WEBBREACHER / WHATSMYNAME (CC BY-SA 4.0) · ALL REQUESTS RUN FROM THIS MACHINE</footer>
   </main>
+  <script src="/static/voice.js"></script>
+  <script src="/static/graph.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

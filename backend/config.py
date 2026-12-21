@@ -16,6 +16,7 @@ class Settings:
     user_agent: str = "WhatsMyName-Local/1.0 (+https://github.com/WebBreacher/WhatsMyName)"
     max_retries: int = 1
     request_delay: float = 0.0
+    store_dir: Path | None = ROOT / "data" / "investigations"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -34,4 +35,5 @@ class Settings:
             user_agent=os.getenv("USER_AGENT", defaults.user_agent),
             max_retries=max(0, int(number("MAX_RETRIES", defaults.max_retries, 0))),
             request_delay=number("REQUEST_DELAY", defaults.request_delay, 0.0),
+            store_dir=None if os.getenv("OSINT_STORE", "") == "off" else Path(os.getenv("OSINT_STORE", str(defaults.store_dir))).expanduser(),
         )
